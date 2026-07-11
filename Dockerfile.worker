@@ -1,0 +1,37 @@
+# ─────────────────────────────────────────────────────────────────
+# Playwright Worker — runs the standalone form-automation poller.
+#
+# Base image ships with Chromium + all system deps pre-installed.
+# Build:   docker build -f Dockerfile.worker -t privacy-guard-worker .
+# Run:     docker run --env-file .env privacy-guard-worker
+# ─────────────────────────────────────────────────────────────────
+
+FROM mcr.microsoft.com/playwright:v1.48.0-noble
+
+WORKDIR /app
+
+# ── Install dependencies ──────────────────────────────────────────
+
+COPY package.json package-lock.json* ./
+RUN npm ci --omit=dev
+
+# Install tsx for TypeScript execution
+RUN npm install -g tsx
+
+# ── Copy Prisma schema and generate client ────────────────────────
+
+COPY prisma ./prisma
+RUN npx prisma generate
+
+# ── Copy worker source ───────────────────────────────────────────
+
+COPY worker ./worker
+
+# ── Runtime config ───────────────────────────────────────────────
+
+ENV NODE_ENV=production
+ENV PLAYWRIGHT_HEADLESS=true
+
+# ── Start the worker ─────────────────────────────────────────────
+
+CMD ["tsx", "worker/scraper.ts"]

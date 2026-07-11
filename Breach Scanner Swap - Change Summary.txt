@@ -1,0 +1,73 @@
+============================================================
+  BREACH SCANNER SWAP — CHANGE SUMMARY
+  HaveIBeenPwned (HIBP) → XposedOrNot (XON)
+  Date: 2026-07-08
+============================================================
+
+WHY:
+  XposedOrNot is completely free with zero API keys required.
+  HIBP requires a paid API key ($3.50/month). XposedOrNot
+  provides all the breach metadata the dashboard needs:
+  breach name, domain, date, exposed data types, record
+  count, password risk, and description.
+
+API USED:
+  GET https://api.xposedornot.com/v1/breach-analytics?email={email}
+  - No authentication needed
+  - Rate limit: 2 requests/second per IP
+  - Returns detailed breach info per exposed email
+  - Docs: https://xposedornot.com/api_doc
+
+------------------------------------------------------------
+FILES CHANGED (4 files)
+------------------------------------------------------------
+
+1. src/lib/services/breachScanner.ts  [MAIN CHANGE]
+   - Replaced entire HIBP v3 integration with XposedOrNot
+   - Swapped API endpoint from haveibeenpwned.com/api/v3/breachedaccount
+     to api.xposedornot.com/v1/breach-analytics
+   - Removed HIBP-specific types (HIBPBreachResponse) and headers (hibp-api-key)
+   - Added XposedOrNot response types (XONBreachDetail, XONRiskInfo, XONAnalyticsResponse)
+   - Updated response mapping:
+       breach       → breachName
+       domain       → breachDomain
+       xposed_date  → breachDate (year string → Date)
+       xposed_data  → exposedData (semicolon-separated → JSON array)
+       details      → description
+   - Enhanced severity classifier to factor in password_risk
+     ("plaintext" → CRITICAL, "easytocrack" → HIGH)
+   - Mock mode env var changed: HIBP_API_KEY → BREACH_SCANNER_MODE
+   - Mock data and BreachRecord interface left unchanged
+   - No API key needed — removed all key-related logic
+
+2. .env
+   - Replaced HIBP_API_KEY=mock with BREACH_SCANNER_MODE=mock
+   - Updated section comment to reference XposedOrNot
+
+3. .env.example
+   - Replaced HIBP_API_KEY=mock with BREACH_SCANNER_MODE=mock
+   - Updated comment block with XposedOrNot docs link
+   - Removed "Get a real key at haveibeenpwned.com" line
+
+4. src/app/actions/discovery.ts
+   - Updated JSDoc comment: "HIBP scanner" → "XposedOrNot scanner"
+
+------------------------------------------------------------
+WHAT STAYED THE SAME
+------------------------------------------------------------
+  - BreachRecord interface (unchanged — all consumers unaffected)
+  - Mock mode behavior and mock data
+  - checkEmailBreaches() function signature
+  - All callers (discovery.ts, cron/monthly-scan) work without changes
+  - Severity classification logic (same thresholds, plus password_risk)
+
+------------------------------------------------------------
+HOW TO SWITCH TO LIVE MODE
+------------------------------------------------------------
+  In your .env file, change:
+    BREACH_SCANNER_MODE=mock
+  to:
+    BREACH_SCANNER_MODE=live
+
+  That's it. No API key, no signup, no payment.
+============================================================

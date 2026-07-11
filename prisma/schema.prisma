@@ -1,0 +1,146 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ──────────────────────────────────────────────
+// Enums
+// ──────────────────────────────────────────────
+
+enum TargetType {
+  EMAIL
+  FORM
+}
+
+enum RequestStatus {
+  PENDING
+  QUEUED_FOR_AUTOMATION
+  PROCESSING
+  SENT
+  VERIFICATION_REQUIRED
+  COMPLETED
+  FAILED
+}
+
+enum RiskLevel {
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum BreachSeverity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+// ──────────────────────────────────────────────
+// Core Models
+// ──────────────────────────────────────────────
+
+model User {
+  id        String   @id @default(uuid()) // matches Supabase auth.uid()
+  email     String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  profile          Profile?
+  deletionRequests DeletionRequest[]
+  breachLogs       BreachLog[]
+
+  @@map("users")
+}
+
+model Profile {
+  id                    String    @id @default(cuid())
+  userId                String    @unique
+  encryptedFirstName    String
+  encryptedLastName     String
+  encryptedPrimaryAddress String?
+  encryptedPhoneNumber  String?
+  encryptedAltEmails    String?   // AES-256-GCM encrypted JSON array
+  hasSignedLPoA         Boolean   @default(false)
+  lpoaSignatureTimestamp DateTime?
+  lpoaSignatureData     String?   // Encrypted metadata: IP, user-agent, consent text
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("profiles")
+}
+
+model DataBroker {
+  id           String     @id @default(cuid())
+  name         String     @unique
+  slug         String     @unique
+  domain       String
+  privacyEmail String?
+  optOutUrl    String
+  targetType   TargetType @default(EMAIL)
+  category     String     @default("people-search")
+  riskLevel    RiskLevel  @default(HIGH)
+  estimatedTime String    @default("30 days")
+  instructions String?
+  active       Boolean    @default(true)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  deletionRequests DeletionRequest[]
+
+  @@map("data_brokers")
+}
+
+model DeletionRequest {
+  id              String        @id @default(cuid())
+  userId          String
+  brokerId        String
+  status          RequestStatus @default(PENDING)
+  method          TargetType    @default(EMAIL)
+  archived        Boolean       @default(false)  // True for completed historical records
+  emailSubject    String?
+  emailBody       String?
+  sentAt          DateTime?
+  respondedAt     DateTime?
+  completedAt     DateTime?
+  failureReason   String?
+  verificationUrl String?
+  rawLogs         String?       @db.Text // Execution tracking logs
+  retryCount      Int           @default(0)
+  lastRetryAt     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  user   User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  broker DataBroker @relation(fields: [brokerId], references: [id], onDelete: Cascade)
+
+  // Only one active (non-archived) request per user+broker.
+  // Archived rows preserve audit history without blocking new cycles.
+  @@unique([userId, brokerId, archived])
+  @@index([status])
+  @@map("deletion_requests")
+}
+
+model BreachLog {
+  id            String         @id @default(cuid())
+  userId        String
+  breachName    String
+  breachDomain  String
+  breachDate    DateTime
+  exposedData   String         // JSON array of exposed data types
+  description   String?
+  severity      BreachSeverity @default(MEDIUM)
+  acknowledged  Boolean        @default(false)
+  createdAt     DateTime       @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, breachName])
+  @@map("breach_logs")
+}
